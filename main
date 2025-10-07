@@ -1,0 +1,350 @@
+import React, { useState } from 'react';
+import { Rocket, Moon, Calculator, Info } from 'lucide-react';
+
+const LunarDeltaVCalculator = () => {
+  const [params, setParams] = useState({
+    parkingAltitude: 200,
+    tmiBurnAltitude: 200,
+    loiAltitude: 100,
+    descentAltitude: 100,
+    returnMission: true,
+    planeChange: 0
+  });
+
+  const [results, setResults] = useState(null);
+
+  const calculateDeltaV = () => {
+    // Constants
+    const R_EARTH = 6378; // km
+    const R_MOON = 1737.4; // km
+    const MU_EARTH = 398600; // km³/s²
+    const MU_MOON = 4902.8; // km³/s²
+    const V_EARTH_ORBIT = 29.78; // km/s around sun
+    
+    // Altitudes
+    const h_parking = params.parkingAltitude;
+    const h_tmi = params.tmiBurnAltitude;
+    const h_loi = params.loiAltitude;
+    const h_descent = params.descentAltitude;
+    
+    // 1. LEO Circular Velocity
+    const r_leo = R_EARTH + h_parking;
+    const v_leo_circular = Math.sqrt(MU_EARTH / r_leo);
+    
+    // 2. Trans-Lunar Injection (TLI/TMI)
+    // Using vis-viva equation for Hohmann-like transfer
+    const r_moon_orbit = 384400; // km (mean Earth-Moon distance)
+    const a_transfer = (r_leo + r_moon_orbit) / 2;
+    const v_tli_periapsis = Math.sqrt(MU_EARTH * (2 / r_leo - 1 / a_transfer));
+    const dv_tli = v_tli_periapsis - v_leo_circular;
+    
+    // 3. Lunar Orbit Insertion (LOI)
+    // Velocity at Moon's sphere of influence
+    const v_arrival = Math.sqrt(MU_EARTH * (2 / r_moon_orbit - 1 / a_transfer));
+    // Hyperbolic excess velocity
+    const v_inf = v_arrival - Math.sqrt(MU_EARTH / r_moon_orbit);
+    
+    // Velocity in lunar orbit
+    const r_loi = R_MOON + h_loi;
+    const v_hyperbolic = Math.sqrt(v_inf * v_inf + 2 * MU_MOON / r_loi);
+    const v_circular_moon = Math.sqrt(MU_MOON / r_loi);
+    const dv_loi = v_hyperbolic - v_circular_moon;
+    
+    // 4. Plane change to polar orbit (for south pole access)
+    const dv_plane = 2 * v_circular_moon * Math.sin((params.planeChange * Math.PI / 180) / 2);
+    
+    // 5. Descent to surface
+    const r_surface = R_MOON;
+    const v_orbit_low = Math.sqrt(MU_MOON / (R_MOON + h_descent));
+    const dv_deorbit = v_orbit_low * 0.02; // Small deorbit burn
+    
+    // Gravity losses and hover (estimated)
+    const g_moon = 1.62; // m/s²
+    const descent_time = 720; // seconds (12 min typical)
+    const gravity_losses = (g_moon / 1000) * descent_time * 0.5; // km/s
+    
+    const dv_descent = v_orbit_low + gravity_losses + dv_deorbit;
+    
+    // 6. Ascent from surface (if return mission)
+    const dv_ascent = params.returnMission ? v_orbit_low + gravity_losses * 0.7 : 0;
+    
+    // 7. Trans-Earth Injection (TEI)
+    const dv_tei = params.returnMission ? v_circular_moon : 0;
+    
+    // 8. Earth re-entry (aerobraking, minimal ΔV needed)
+    const dv_reentry = 0; // Aerobraking used
+    
+    // Total ΔV
+    const dv_outbound = dv_tli + dv_loi + dv_plane + dv_descent;
+    const dv_return = dv_ascent + dv_tei + dv_reentry;
+    const dv_total = dv_outbound + dv_return;
+    
+    // Mass ratio (Tsiolkovsky rocket equation)
+    // Assuming Isp = 450s for chemical propulsion
+    const isp = 450;
+    const g0 = 9.81 / 1000; // km/s²
+    const ve = isp * g0;
+    
+    const mass_ratio_outbound = Math.exp(dv_outbound / ve);
+    const mass_ratio_return = Math.exp(dv_return / ve);
+    const mass_ratio_total = Math.exp(dv_total / ve);
+    
+    // If payload is 1000 kg, calculate fuel needed
+    const payload_mass = 1000; // kg
+    const fuel_mass_outbound = payload_mass * (mass_ratio_outbound - 1);
+    const fuel_mass_total = payload_mass * (mass_ratio_total - 1);
+    
+    setResults({
+      dv_tli: dv_tli.toFixed(3),
+      dv_loi: dv_loi.toFixed(3),
+      dv_plane: dv_plane.toFixed(3),
+      dv_descent: dv_descent.toFixed(3),
+      dv_ascent: dv_ascent.toFixed(3),
+      dv_tei: dv_tei.toFixed(3),
+      dv_outbound: dv_outbound.toFixed(3),
+      dv_return: dv_return.toFixed(3),
+      dv_total: dv_total.toFixed(3),
+      mass_ratio_total: mass_ratio_total.toFixed(2),
+      fuel_mass_outbound: fuel_mass_outbound.toFixed(0),
+      fuel_mass_total: fuel_mass_total.toFixed(0)
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white p-8">
+      <div className="max-w-6xl mx-auto">
+        <div className="text-center mb-8">
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <Moon className="w-12 h-12 text-blue-400" />
+            <h1 className="text-4xl font-bold">Lunar South Pole Mission</h1>
+            <Rocket className="w-12 h-12 text-orange-400" />
+          </div>
+          <p className="text-gray-300">Delta-V Budget Calculator</p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Input Parameters */}
+          <div className="bg-slate-800 rounded-lg p-6 shadow-2xl">
+            <h2 className="text-2xl font-semibold mb-4 flex items-center gap-2">
+              <Calculator className="w-6 h-6" />
+              Mission Parameters
+            </h2>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  LEO Parking Orbit Altitude (km)
+                </label>
+                <input
+                  type="range"
+                  min="180"
+                  max="400"
+                  value={params.parkingAltitude}
+                  onChange={(e) => setParams({...params, parkingAltitude: parseInt(e.target.value)})}
+                  className="w-full"
+                />
+                <span className="text-sm text-gray-400">{params.parkingAltitude} km</span>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Lunar Orbit Altitude (km)
+                </label>
+                <input
+                  type="range"
+                  min="50"
+                  max="200"
+                  value={params.loiAltitude}
+                  onChange={(e) => setParams({...params, loiAltitude: parseInt(e.target.value)})}
+                  className="w-full"
+                />
+                <span className="text-sm text-gray-400">{params.loiAltitude} km</span>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Plane Change for Polar Orbit (degrees)
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="90"
+                  value={params.planeChange}
+                  onChange={(e) => setParams({...params, planeChange: parseInt(e.target.value)})}
+                  className="w-full"
+                />
+                <span className="text-sm text-gray-400">{params.planeChange}°</span>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Descent Orbit Altitude (km)
+                </label>
+                <input
+                  type="range"
+                  min="15"
+                  max="100"
+                  value={params.descentAltitude}
+                  onChange={(e) => setParams({...params, descentAltitude: parseInt(e.target.value)})}
+                  className="w-full"
+                />
+                <span className="text-sm text-gray-400">{params.descentAltitude} km</span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <input
+                  type="checkbox"
+                  id="returnMission"
+                  checked={params.returnMission}
+                  onChange={(e) => setParams({...params, returnMission: e.target.checked})}
+                  className="w-5 h-5"
+                />
+                <label htmlFor="returnMission" className="font-medium">
+                  Include Return Journey (Sample Return)
+                </label>
+              </div>
+
+              <button
+                onClick={calculateDeltaV}
+                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 py-3 px-6 rounded-lg font-semibold text-lg transition-all shadow-lg"
+              >
+                Calculate ΔV Budget
+              </button>
+            </div>
+          </div>
+
+          {/* Results */}
+          <div className="bg-slate-800 rounded-lg p-6 shadow-2xl">
+            <h2 className="text-2xl font-semibold mb-4">ΔV Budget Breakdown</h2>
+
+            {results ? (
+              <div className="space-y-4">
+                <div className="bg-slate-700 p-4 rounded-lg">
+                  <h3 className="font-semibold text-lg mb-3 text-blue-400">Outbound Journey</h3>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span>Trans-Lunar Injection (TLI):</span>
+                      <span className="font-mono font-bold">{results.dv_tli} km/s</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Lunar Orbit Insertion (LOI):</span>
+                      <span className="font-mono font-bold">{results.dv_loi} km/s</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Plane Change to Polar:</span>
+                      <span className="font-mono font-bold">{results.dv_plane} km/s</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Descent to Surface:</span>
+                      <span className="font-mono font-bold">{results.dv_descent} km/s</span>
+                    </div>
+                    <div className="border-t border-slate-600 pt-2 mt-2 flex justify-between font-semibold">
+                      <span>Outbound Total:</span>
+                      <span className="font-mono text-green-400">{results.dv_outbound} km/s</span>
+                    </div>
+                  </div>
+                </div>
+
+                {params.returnMission && (
+                  <div className="bg-slate-700 p-4 rounded-lg">
+                    <h3 className="font-semibold text-lg mb-3 text-orange-400">Return Journey</h3>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span>Ascent to Orbit:</span>
+                        <span className="font-mono font-bold">{results.dv_ascent} km/s</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Trans-Earth Injection (TEI):</span>
+                        <span className="font-mono font-bold">{results.dv_tei} km/s</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Earth Re-entry:</span>
+                        <span className="font-mono font-bold">0.000 km/s (aerobrake)</span>
+                      </div>
+                      <div className="border-t border-slate-600 pt-2 mt-2 flex justify-between font-semibold">
+                        <span>Return Total:</span>
+                        <span className="font-mono text-green-400">{results.dv_return} km/s</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-gradient-to-r from-purple-700 to-blue-700 p-4 rounded-lg">
+                  <div className="flex justify-between items-center text-xl font-bold">
+                    <span>TOTAL MISSION ΔV:</span>
+                    <span className="font-mono">{results.dv_total} km/s</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-700 p-4 rounded-lg">
+                  <h3 className="font-semibold text-lg mb-3">Mass Budget (1000 kg payload)</h3>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span>Propellant for Outbound:</span>
+                      <span className="font-mono font-bold">{results.fuel_mass_outbound} kg</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Total Propellant Needed:</span>
+                      <span className="font-mono font-bold">{results.fuel_mass_total} kg</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Total Mass Ratio:</span>
+                      <span className="font-mono font-bold">{results.mass_ratio_total}:1</span>
+                    </div>
+                    <div className="flex justify-between text-base font-semibold text-green-400 pt-2 border-t border-slate-600">
+                      <span>Total Initial Mass:</span>
+                      <span className="font-mono">{(parseFloat(results.fuel_mass_total) + 1000).toFixed(0)} kg</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-blue-900 bg-opacity-40 p-3 rounded text-xs">
+                  <strong>Assumptions:</strong> Chemical propulsion (Isp = 450s), Hohmann-like transfer, 
+                  includes gravity losses, aerobraking for Earth return. Plane change assumes instantaneous burn.
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center h-64 text-gray-400">
+                <div className="text-center">
+                  <Info className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                  <p>Configure mission parameters and click Calculate</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-8 bg-slate-800 rounded-lg p-6 shadow-2xl">
+          <h2 className="text-xl font-semibold mb-4">Mission Profile: Lunar South Pole Landing</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <h3 className="font-semibold text-blue-400 mb-2">Mission Phases</h3>
+              <ol className="list-decimal list-inside space-y-1 text-gray-300">
+                <li>Launch to Low Earth Orbit (LEO)</li>
+                <li>Trans-Lunar Injection burn (TLI)</li>
+                <li>3-day coast to Moon</li>
+                <li>Lunar Orbit Insertion (LOI)</li>
+                <li>Plane change to polar orbit (south pole access)</li>
+                <li>Descent orbit lowering</li>
+                <li>Powered descent to surface</li>
+                <li>Surface operations at south pole</li>
+              </ol>
+            </div>
+            <div>
+              <h3 className="font-semibold text-orange-400 mb-2">Why the South Pole?</h3>
+              <ul className="list-disc list-inside space-y-1 text-gray-300">
+                <li>Permanently shadowed craters with water ice</li>
+                <li>Nearly continuous sunlight on crater rims (power)</li>
+                <li>Moderate thermal environment</li>
+                <li>Scientific interest: ancient volatiles preserved</li>
+                <li>Potential for in-situ resource utilization (ISRU)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default LunarDeltaVCalculator;
