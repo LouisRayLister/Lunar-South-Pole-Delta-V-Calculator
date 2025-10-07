@@ -1,0 +1,96 @@
+import math
+
+# -------------------------------
+# CONSTANTS
+# -------------------------------
+MU_EARTH = 398600.0      # km^3/s^2
+MU_MOON = 4904.87         # km^3/s^2
+R_EARTH = 6378.0          # km
+R_MOON = 1737.4           # km
+
+ISP = 450.0               # s (typical cryogenic engine)
+G0 = 9.80665              # m/s^2
+
+# -------------------------------
+# FUNCTIONS
+# -------------------------------
+
+def hohmann_transfer_dv(mu, r1, r2):
+    """Return ΔV1, ΔV2 for a Hohmann transfer between circular orbits."""
+    v1 = math.sqrt(mu / r1)
+    v2 = math.sqrt(mu / r2)
+    va = math.sqrt(mu * (2/r1 - 1/((r1 + r2)/2)))
+    vb = math.sqrt(mu * (2/r2 - 1/((r1 + r2)/2)))
+    return abs(va - v1), abs(v2 - vb)
+
+def plane_change_dv(v, delta_i_deg):
+    """Plane change ΔV using velocity magnitude and inclination change (degrees)."""
+    delta_i = math.radians(delta_i_deg)
+    return 2 * v * math.sin(delta_i / 2)
+
+def tsiolkovsky_delta_mass(dv, m0, isp=ISP):
+    """Compute propellant mass required for a given ΔV."""
+    return m0 * (1 - math.exp(-dv / (isp * G0 / 1000)))  # convert m/s to km/s inside exp term
+
+# -------------------------------
+# MAIN COMPUTATION
+# -------------------------------
+
+def lunar_mission_dv(parking_alt_km=200, loi_alt_km=100, plane_change_deg=0, descent_alt_km=100, return_journey=True, payload_mass=10000):
+    """Compute ΔV budget for LEO → Moon → surface mission."""
+
+    # 1. Earth to Moon transfer (approx)
+    r1 = R_EARTH + parking_alt_km
+    r2 = 384400.0  # km (Earth-Moon distance)
+    dv1, dv2 = hohmann_transfer_dv(MU_EARTH, r1, r2)
+    dv_tli = dv1  # Trans-lunar injection
+    dv_loi = dv2  # Lunar orbit insertion (roughly matches Apollo LOI magnitude)
+
+    # 2. Plane change
+    v_lunar_orbit = math.sqrt(MU_MOON / (R_MOON + loi_alt_km))
+    dv_plane = plane_change_dv(v_lunar_orbit, plane_change_deg)
+
+    # 3. Descent / ascent
+    dv_descent = 1.6  # km/s (empirical)
+    dv_ascent = 1.8 if return_journey else 0.0
+
+    # Totals
+    outbound_total = dv_tli + dv_loi + dv_plane + dv_descent
+    return_total = dv_ascent + dv_loi if return_journey else 0.0
+    total_dv = outbound_total + return_total
+
+    # Propellant mass
+    prop_mass = tsiolkovsky_delta_mass(total_dv * 1000, payload_mass)
+
+    results = {
+        "TLI": dv_tli,
+        "LOI": dv_loi,
+        "Plane Change": dv_plane,
+        "Descent": dv_descent,
+        "Ascent": dv_ascent,
+        "Total ΔV": total_dv,
+        "Propellant Mass (kg)": prop_mass
+    }
+
+    return results
+
+# -------------------------------
+# DEMO RUN
+# -------------------------------
+
+if __name__ == "__main__":
+    res = lunar_mission_dv(
+        parking_alt_km=200,
+        loi_alt_km=100,
+        plane_change_deg=0,
+        descent_alt_km=100,
+        return_journey=True,
+        payload_mass=10000
+    )
+
+    print("\n--- Lunar South Pole Mission ΔV Budget ---")
+    for k, v in res.items():
+        if "Mass" in k:
+            print(f"{k:25s}: {v:,.1f} kg")
+        else:
+            print(f"{k:25s}: {v:.3f} km/s")
